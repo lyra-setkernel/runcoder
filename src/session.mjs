@@ -87,7 +87,7 @@ async function keepAlive(s, tunnel, region) {
   // One failed check is not enough: a tunnel hiccup ("connection reset") looks the same for a moment.
   for (let i = 0; i < 3; i++) {
     if (await modelReady(s)) return;
-    await sleep(5);
+    await sleep(5 * s.timeScale);
   }
   const code = await httpCode(s, "/api/tags");
   if (code === 200) {
@@ -124,7 +124,7 @@ async function session(s, workdir, tunnel, region) {
       qwenGoneAt = 0;
     }
     await keepAlive(s, tunnel, region);
-    const minutes = Math.floor((Date.now() - started) / 60e3);
+    const minutes = Math.floor((Date.now() - started) / (60e3 * s.timeScale));
 
     if (qwenAlive()) {
       qwenSeen = true;
@@ -134,7 +134,7 @@ async function session(s, workdir, tunnel, region) {
       say(`Qwen Code was closed. Press q to delete everything, or r to reopen it where you left off. Shutting down by itself in ${s.qwenIdleMinutes} minutes.`);
       notify("Qwen Code closed: press q in the runcoder window to delete everything");
     }
-    if (qwenGoneAt && Date.now() - qwenGoneAt >= s.qwenIdleMinutes * 60e3) {
+    if (qwenGoneAt && Date.now() - qwenGoneAt >= s.qwenIdleMinutes * 60e3 * s.timeScale) {
       say(`Qwen Code has been closed for ${s.qwenIdleMinutes} minutes; shutting down.`);
       return;
     }

@@ -90,7 +90,8 @@ export function loadSettings() {
     currency: get("CURRENCY", "USD"), // the billing account's currency (setup detects it)
     freeTier: get("FREE_TIER", "1") !== "0", // off if other Cloud Run use on the account takes it
     allowPaid: get("ALLOW_PAID", "0") === "1", // lets a run without a keyboard go past the credit
-    // For tests: where Google's APIs are, and keys typed through a pipe count as a keyboard.
+    // For tests: shorter waits, where Google's APIs are, and keys typed through a pipe count as a keyboard.
+    timeScale: num("TIME_SCALE", 1), // multiplies the retry gaps and the length of a minute for the timers
     monitoringApi: get("MONITORING_API", "https://monitoring.googleapis.com"),
     billingApi: get("BILLING_API", "https://cloudbilling.googleapis.com"),
     interactive: process.stdin.isTTY === true || env.RUNCODER_INTERACTIVE === "1",

@@ -5,13 +5,16 @@
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";
-import { join, delimiter, dirname } from "node:path";
+import { join, delimiter, dirname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { killTree } from "../src/proc.mjs";
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const BIN = join(ROOT, "bin", "runcoder.mjs");
-export const PORT = 18435;
+// The test files run in parallel, each in its own process, so each has its own two local ports
+// (PORT and PORT + 1) from the number its name starts with: 1-run.test.mjs gets 18437 and 18438.
+const fileNumber = Number(basename(process.argv[1] ?? "").match(/^(\d+)-/)?.[1] ?? 0);
+export const PORT = 18435 + 2 * fileNumber;
 export const windows = process.platform === "win32";
 const TMP = join(ROOT, "tests", "tmp");
 
@@ -82,7 +85,10 @@ export function sandbox(name, { config = true, billed = [], googleDown = false, 
     XDG_STATE_HOME: join(dir, "state"),
     XDG_DATA_HOME: join(dir, "data"),
     RUNCODER_PORT: String(PORT),
-    RUNCODER_TICK: "2",
+    // A keep-alive check every half second, its retries 1s apart (5s by default), deletes retried
+    // 2s apart (10s), and a minute of 12s for the idle, time-limit and download timers.
+    RUNCODER_TICK: "0.5",
+    RUNCODER_TIME_SCALE: "0.2",
     RUNCODER_OPEN: "none",
     RUNCODER_MONITORING_API: google.url,
     RUNCODER_BILLING_API: google.url,

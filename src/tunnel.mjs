@@ -103,7 +103,7 @@ async function pullProgress(s, region) {
 }
 
 export async function waitForModel(s, region, tunnel, costSoFar) {
-  const deadline = Date.now() + s.pullTimeoutMinutes * 60e3;
+  const deadline = Date.now() + s.pullTimeoutMinutes * 60e3 * s.timeScale;
   let last = "";
   say(`Downloading ${s.model} to the server (about 10 minutes for 30 GB)...`);
   while (!(await modelReady(s))) {

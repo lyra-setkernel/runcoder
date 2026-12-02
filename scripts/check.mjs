@@ -1,5 +1,6 @@
 // The repo's whole check, the same on macOS, Linux and Windows: a syntax pass over every
-// module, then the test suite (fake gcloud, fake Google APIs, fake Ollama; nothing reaches Google).
+// module, then the test suite (fake gcloud, fake Google APIs, fake Ollama; nothing reaches Google),
+// with the test files running in parallel.
 //   pnpm check
 import { readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -25,5 +26,5 @@ for (const f of files) {
 console.log(`syntax: ${files.length - bad}/${files.length} files ok`);
 if (bad) process.exit(1);
 
-const t = spawnSync(process.execPath, ["--test", "--test-concurrency=1", "--test-force-exit", "--test-timeout=300000", "tests/*.test.mjs"], { stdio: "inherit", cwd: root });
+const t = spawnSync(process.execPath, ["--test", "--test-concurrency=8", "--test-force-exit", "--test-timeout=300000", "tests/*.test.mjs"], { stdio: "inherit", cwd: root });
 process.exit(t.status ?? 1);

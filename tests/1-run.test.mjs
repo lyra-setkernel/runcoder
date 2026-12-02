@@ -1,9 +1,9 @@
-// A normal run, Ctrl+C, closing the window, and falling back to the second region.
+// A normal run, Ctrl+C, closing the window, q during start-up, and falling back to the second region.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, existsSync } from "node:fs";
+import { readdirSync, readFileSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { sandbox, start, startGoogle, noService, touch, calls, killLeftovers, windows } from "./helpers.mjs";
+import { sandbox, start, startGoogle, noService, touch, fake, calls, killLeftovers, windows } from "./helpers.mjs";
 
 let server;
 before(async () => (server = await startGoogle()));
@@ -68,4 +68,29 @@ test("falls back to the next region and cleans both", async () => {
   r.press("q");
   assert.equal(await r.done(), 0, r.out());
   assert.ok(noService(ctx));
+});
+
+test("q during the download deletes everything", async () => {
+  const ctx = sandbox("t2q", { readyAfter: 30 });
+  const r = start(ctx);
+  assert.ok(await r.waitFor("Downloading", 30), r.out());
+  r.press("q");
+  assert.equal(await r.done(30), 0, r.out());
+  assert.ok(!r.has("Model downloaded"), r.out()); // stopped at once, not when the session began
+  assert.ok(r.has("q pressed."), r.out());
+  assert.ok(r.has("Done: runcoder is deleted"), r.out());
+  assert.ok(noService(ctx), calls(ctx));
+});
+
+test("q during the deploy: no next region is tried, everything is deleted", async () => {
+  const ctx = sandbox("t4q");
+  touch(ctx, "deployfail-us-central1");
+  writeFileSync(fake(ctx, "deploy_seconds"), "3");
+  const r = start(ctx);
+  assert.ok(await r.waitFor("Starting the GPU server in us-central1", 30), r.out());
+  r.press("q");
+  assert.equal(await r.done(60), 0, r.out());
+  assert.ok(r.has("Done: runcoder is deleted"), r.out());
+  assert.doesNotMatch(calls(ctx), /run deploy \S+ --region=europe-west4/);
+  assert.ok(noService(ctx), calls(ctx));
 });

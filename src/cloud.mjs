@@ -102,9 +102,11 @@ export async function preflight(s) {
   if (!(await apiEnabled(s, "run.googleapis.com"))) die(`The Cloud Run API is off in ${s.project}. Run: runcoder setup`);
 }
 
-// Starts the GPU service, trying each region in turn. Returns the region it runs in.
-export async function deploy(s, onAttempt) {
+// Starts the GPU service, trying each region in turn. Returns the region it runs in, or null once
+// aborted() is true (cleanup has started): no further region is tried.
+export async function deploy(s, onAttempt, aborted = () => false) {
   for (const region of s.regions) {
+    if (aborted()) return null;
     say(`Starting the GPU server in ${region} (takes 1-2 minutes)...`);
     onAttempt(region);
     const r = await gcloud(s, [

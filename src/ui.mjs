@@ -87,7 +87,15 @@ export function startKeyboard(isInteractive) {
   process.stdin.on("error", () => {});
   process.stdin.resume();
 }
+// From now on q (or Q) calls fn at once, whatever runcoder is doing or waiting for; a q typed
+// earlier and not yet read counts too.
+let onQuit = null;
+export function quitOnQ(fn) {
+  onQuit = fn;
+  if (queue.some((k) => /^[qQ]$/.test(k))) fn();
+}
 function push(k) {
+  if (onQuit && /^[qQ]$/.test(k)) return onQuit();
   if (waiting) {
     const w = waiting;
     waiting = null;

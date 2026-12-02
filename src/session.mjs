@@ -129,6 +129,7 @@ async function session(s, workdir, tunnel, region) {
   say(`Press r to reopen Qwen Code where you left off. It stops by itself after ${s.maxMinutes} minutes.`);
   for (;;) {
     const k = isInteractive() ? await key(s.tick) : (await sleep(s.tick), ""); // q is quitOnQ's, from cmdUp
+    if (state.cleaning) return; // q or Ctrl+C: cleanup ends the run; don't reopen the tunnel it closed
     if (/^[rR]$/.test(k)) {
       await openQwen(s, workdir, "--continue");
       qwenSeen = false;

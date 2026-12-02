@@ -35,7 +35,7 @@ test("the server lost the model: detected after retries, downloaded again", asyn
   const ctx = sandbox("t6");
   const r = start(ctx);
   assert.ok(await r.waitFor("Press q here", 60), r.out());
-  setReady(ctx, 40); // the restarted fake stays empty longer than the three retries
+  setReady(ctx, 10); // the restarted fake stays empty longer than the three retries (1s apart in tests)
   await killProxy(ctx);
   assert.ok(await r.waitFor("lost the model", 40), r.out());
   assert.ok(await r.waitFor("runcoder is ready again", 90), r.out());
@@ -48,10 +48,12 @@ test("a brief hiccup is not reported as a lost model", async () => {
   const ctx = sandbox("t24");
   const r = start(ctx);
   assert.ok(await r.waitFor("Press q here", 60), r.out());
+  // In tests the keep-alive checks every half second and retries 1s apart: an empty model for 1.5s
+  // is seen, but is back before the third retry, and a lost model would be reported within 4s.
   touch(ctx, "empty");
-  await sleep(7);
+  await sleep(1.5);
   rmSync(fake(ctx, "empty"));
-  await sleep(12);
+  await sleep(5);
   assert.ok(!r.has("lost the model"), r.out());
   r.press("q");
   await r.done();

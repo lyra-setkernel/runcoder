@@ -52,7 +52,7 @@ export async function deleteEverything(s) {
       regions = await serviceRegions(s);
     } catch {
       warn(`Could not list Cloud Run services (attempt ${attempt} of 5); retrying.`);
-      await sleep(10);
+      await sleep(10 * s.timeScale);
       continue;
     }
     if (!regions.length) return true;
@@ -61,7 +61,7 @@ export async function deleteEverything(s) {
       const r = await gcloud(s, ["run", "services", "delete", s.service, `--region=${region}`]);
       if (r.code !== 0) {
         warn(`Delete in ${region} failed (attempt ${attempt} of 5); retrying.`); // e.g. a deploy still in progress
-        await sleep(10);
+        await sleep(10 * s.timeScale);
       }
     }
   }

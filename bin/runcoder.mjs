@@ -46,11 +46,15 @@ async function finish(rc) {
 }
 // Ctrl+C, a closed window (SIGHUP, also on Windows) or a kill all end in the same cleanup.
 for (const [sig, rc] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]]) process.on(sig, () => finish(rc));
-// Any error nothing else caught still ends in cleanup, so the server is deleted; during cleanup it is
-// logged and cleanup carries on.
+// Any error nothing else caught is shown like any other and still ends in cleanup, so the server is
+// deleted; during cleanup it is only logged and cleanup carries on.
 for (const ev of ["uncaughtException", "unhandledRejection"]) {
   process.on(ev, (e) => {
-    log(`${ev}: ${e?.stack || e}`);
+    if (exiting) log(`${ev}: ${e?.stack || e}`);
+    else {
+      say(`ERROR: ${e?.stack || e}`);
+      say(`Full log: ${logFile}`);
+    }
     finish(1);
   });
 }
@@ -61,11 +65,15 @@ try {
   else if (cmd === "status") await cmdStatus(s);
   else if (cmd === "credit") await cmdCredit(s);
   else if (cmd === "down") cmdDown(s);
-  else await cmdUp(s, cmd === undefined ? [] : [cmd, ...rest]);
+  else await cmdUp(s, cmd === undefined ? [] : [cmd, ...rest], () => finish(0));
   await finish(0);
 } catch (e) {
-  if (e instanceof Stop) say(`ERROR: ${e.message}`);
-  else say(`ERROR: ${e.stack || e}`);
-  say(`Full log: ${logFile}`);
+  // q, Ctrl+C or a closed window during start-up leaves start-up to fail on the closed tunnel; that
+  // is not news, so only log it.
+  if (exiting) log(`after cleanup started: ${e.stack || e}`);
+  else {
+    say(`ERROR: ${e instanceof Stop ? e.message : e.stack || e}`);
+    say(`Full log: ${logFile}`);
+  }
   await finish(1);
 }

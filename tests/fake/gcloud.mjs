@@ -3,6 +3,7 @@
 //   deletefail / listfail  delete or list fails            loggedout            no active account
 //   apioff-<api>          that API is off                 nobilling            billing is off
 //   ready_after           seconds before the fake model is ready (read by the fake tunnel)
+//   deploy_seconds        how long a deploy takes (1 by default); the service exists once it ends
 import { appendFileSync, existsSync, writeFileSync, rmSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { startOllama } from "./ollama.mjs";
@@ -39,7 +40,8 @@ else if (cmd === "run services list") {
   if (has("listfail")) fail("ERROR: network");
   if (has(`svc-${region}`)) out(`${service}\n`);
 } else if (cmd.startsWith("run deploy")) {
-  await new Promise((r) => setTimeout(r, 1000));
+  const seconds = Number(has("deploy_seconds") ? readFileSync(join(F, "deploy_seconds"), "utf8") : 1);
+  await new Promise((r) => setTimeout(r, seconds * 1000));
   writeFileSync(join(F, `svc-${region}`), "");
   if (has(`deployfail-${region}`)) fail(`ERROR: (gcloud.run.deploy) fake capacity error in ${region}`);
   out("Service deployed\n");

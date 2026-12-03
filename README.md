@@ -48,10 +48,12 @@ runcoder ~/code/my-project
 3. It opens Qwen Code in a new terminal window, in your folder, pointed at the server.
 4. The first window stays as the control panel: every 10 minutes it prints the time and cost so
    far. **Press q there (or Ctrl+C, or close the window) and it deletes the server**, then prints
-   what the session cost.
+   what the session cost. q works from the deploy on, also while the model downloads (not during
+   the setup and session questions before it). While the session runs, r reopens Qwen Code where
+   you left off.
 
 If the folder has earlier Qwen Code sessions, runcoder asks whether to continue the latest
-(c), pick one (r), or start fresh. `-c`, `-p` and `-n` answer that in advance.
+(c), pick one (p), or start fresh (Enter). `-c`, `-p` and `-n` answer that in advance.
 
 Other commands:
 

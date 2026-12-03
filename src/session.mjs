@@ -1,6 +1,6 @@
 // One run from start to delete, plus status, credit and down.
 
-import { mkdirSync, readFileSync, writeFileSync, rmSync, statSync, realpathSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, linkSync, rmSync, statSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { paths, configExists } from "./config.mjs";
 import { serviceRegions, deleteEverything, activeInstances, preflight, deploy } from "./cloud.mjs";
@@ -8,37 +8,43 @@ import * as cost from "./cost.mjs";
 import { Tunnel, httpCode, modelReady, freePort, waitForTunnel, waitForModel, warmModel, keepAwake } from "./tunnel.mjs";
 import { writeQwenSettings, qwenSessions, openQwen, qwenAlive, stopQwen } from "./qwen.mjs";
 import { alive, commandOf, killTree, sleep } from "./proc.mjs";
-import { say, warn, die, notify, key, startKeyboard, stopKeyboard, logFile, isInteractive } from "./ui.mjs";
+import { say, warn, die, notify, key, quitOnQ, startKeyboard, stopKeyboard, logFile, isInteractive } from "./ui.mjs";
 
 // What cleanup needs to know about this run.
 export const state = { deploying: null, own: false, locked: false, deployStart: 0, tunnel: null, awake: null, c: null, s: null, cleaning: false };
 const liveSeconds = () => (state.deployStart ? (Date.now() - state.deployStart) / 1000 : 0);
 const costSoFar = () => cost.money(state.c, cost.sessionCost(state.c, liveSeconds()));
 
-function acquireLock() {
-  mkdirSync(paths.state, { recursive: true });
+// The lock is a file with its owner's process ID and command line. It is written whole first and
+// then linked into place in one step, so another run never finds a lock without its contents.
+function acquireLock(contents) {
+  const tmp = `${paths.lock}.${process.pid}`;
+  writeFileSync(tmp, contents);
   try {
-    mkdirSync(paths.lock);
+    linkSync(tmp, paths.lock);
+    state.locked = true;
+    return true;
   } catch {
-    let pid = 0;
-    try {
-      pid = Number(readFileSync(`${paths.lock}/pid`, "utf8"));
-    } catch {}
-    return pid;
+    return false;
+  } finally {
+    rmSync(tmp, { force: true });
   }
-  writeFileSync(`${paths.lock}/pid`, String(process.pid));
-  state.locked = true;
-  return 0;
 }
 async function lock() {
-  const other = acquireLock();
-  if (!other) return;
-  // Only a live runcoder counts; a stale lock whose process ID was reused does not.
-  if (alive(other) && (await commandOf(other)).includes("runcoder")) {
-    die(`runcoder is already running (process ${other}). Use that window, or run: runcoder down`);
+  mkdirSync(paths.state, { recursive: true });
+  const mine = JSON.stringify({ pid: process.pid, command: await commandOf(process.pid) });
+  if (acquireLock(mine)) return;
+  let other = {};
+  try {
+    other = JSON.parse(readFileSync(paths.lock, "utf8"));
+  } catch {}
+  // Only the runcoder that wrote the lock counts: a process ID reused since has another command
+  // line. If the command line could not be read then, any live process with that ID counts.
+  if (other.pid && alive(other.pid) && (!other.command || (await commandOf(other.pid)) === other.command)) {
+    die(`runcoder is already running (process ${other.pid}). Use that window, or run: runcoder down`);
   }
   rmSync(paths.lock, { recursive: true, force: true });
-  if (acquireLock()) die("Could not take the lock; another runcoder is starting.");
+  if (!acquireLock(mine)) die("Could not take the lock; another runcoder is starting.");
 }
 
 // Runs once, on q, a limit, Ctrl+C, a closed window or an error: closes Qwen Code and the tunnel,
@@ -52,13 +58,22 @@ export async function cleanup(rc) {
   if (state.awake) killTree(state.awake.pid);
   if (state.own) {
     const { s, c } = state;
-    if (state.deploying) {
+    const deploying = state.deploying?.then(() => true, () => true); // true once the deploy has ended, however
+    let late = false;
+    if (deploying) {
       // Deleting while gcloud is still deploying fails or races it; let the deploy finish first.
       say("Waiting for the deploy in progress to finish, then deleting...");
-      await Promise.race([state.deploying.catch(() => {}), sleep(600)]);
+      late = !(await Promise.race([deploying, sleep(600 * s.timeScale)]));
     }
     say("Shutting down and deleting the Cloud Run service...");
-    if (await deleteEverything(s)) {
+    let gone = await deleteEverything(s);
+    if (late) {
+      // A deploy that ends after that delete leaves a service behind; delete again once it ends.
+      say("The deploy is still running; deleting again as soon as it ends...");
+      await deploying;
+      gone = await deleteEverything(s);
+    }
+    if (gone) {
       if (state.deployStart && c) {
         say(`This session ran ${Math.floor(liveSeconds() / 60)} minutes and cost about ${costSoFar()}.`);
         if (cost.creditEnabled(c)) say(cost.creditLine(c, liveSeconds()));
@@ -113,11 +128,8 @@ async function session(s, workdir, tunnel, region) {
   say("Press q here when you are done (or Ctrl+C, or close this window): everything is shut down and deleted.");
   say(`Press r to reopen Qwen Code where you left off. It stops by itself after ${s.maxMinutes} minutes.`);
   for (;;) {
-    const k = isInteractive() ? await key(s.tick) : (await sleep(s.tick), "");
-    if (/^[qQ]$/.test(k)) {
-      say("q pressed.");
-      return;
-    }
+    const k = isInteractive() ? await key(s.tick) : (await sleep(s.tick), ""); // q is quitOnQ's, from cmdUp
+    if (state.cleaning) return; // q or Ctrl+C: cleanup ends the run; don't reopen the tunnel it closed
     if (/^[rR]$/.test(k)) {
       await openQwen(s, workdir, "--continue");
       qwenSeen = false;
@@ -180,7 +192,8 @@ async function chooseQwenSession(s, workdir, chosen) {
   return mode;
 }
 
-export async function cmdUp(s, argv) {
+// quit() ends the run with cleanup and exit code 0 (q pressed).
+export async function cmdUp(s, argv, quit) {
   let dir = "";
   let mode = null; // null: ask
   for (const a of argv) {
@@ -229,12 +242,22 @@ export async function cmdUp(s, argv) {
     state.own = true;
   }
   state.awake = await keepAwake();
-  state.deploying = deploy(s, () => {
-    state.own = true;
-    state.deployStart ||= Date.now(); // a fallback region keeps counting from the first attempt
+  // From the deploy on, q stops the run at once, also during the deploy, download and warm-up.
+  quitOnQ(() => {
+    say("q pressed.");
+    quit();
   });
+  state.deploying = deploy(
+    s,
+    () => {
+      state.own = true;
+      state.deployStart ||= Date.now(); // a fallback region keeps counting from the first attempt
+    },
+    () => state.cleaning, // cleanup has started: no next region
+  );
   const region = await state.deploying;
   state.deploying = null;
+  if (state.cleaning) return; // cleanup ends the run (and deletes what the deploy made)
   if (region !== s.regions[0]) state.c = await cost.loadCost(s, region); // prices differ by region
   const tunnel = (state.tunnel = new Tunnel(s, region));
   tunnel.start();

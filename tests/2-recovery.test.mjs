@@ -1,8 +1,11 @@
-// Tunnel and server trouble, a second copy, a busy port, status/down, failed deletes, leftovers.
+// Tunnel and server trouble, a second copy, a stale lock, a slow deploy, an unexpected error, a busy
+// port, status/down, failed deletes, leftovers.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { rmSync, existsSync } from "node:fs";
-import { sandbox, start, once, startGoogle, noService, touch, fake, setReady, calls, killLeftovers, sleep, PORT, windows } from "./helpers.mjs";
+import { rmSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { sandbox, start, once, startGoogle, noService, touch, fake, setReady, calls, killLeftovers, sleep, PORT, ROOT, windows } from "./helpers.mjs";
 import { startOllama } from "./fake/ollama.mjs";
 
 let server;
@@ -71,6 +74,44 @@ test("a second copy is refused and leaves the first alone", async () => {
   r.press("q");
   await r.done();
   assert.ok(noService(ctx));
+});
+
+test("a lock left by a process ID another program now has is taken over", async () => {
+  const ctx = sandbox("t7b");
+  mkdirSync(ctx.state, { recursive: true });
+  // This test process is alive, but is not the runcoder whose command line the lock records.
+  writeFileSync(join(ctx.state, "lock"), JSON.stringify({ pid: process.pid, command: "node /old/runcoder/bin/runcoder.mjs -n /work" }));
+  const r = start(ctx);
+  assert.ok(await r.waitFor("Press q here", 60), r.out());
+  assert.ok(!r.has("already running"), r.out());
+  r.press("q");
+  assert.equal(await r.done(), 0, r.out());
+  assert.ok(noService(ctx));
+  assert.ok(!existsSync(join(ctx.state, "lock")));
+});
+
+test("a deploy still running when cleanup's wait ends is deleted once it ends", async () => {
+  const ctx = sandbox("t29");
+  writeFileSync(fake(ctx, "deploy_seconds"), "8");
+  // A time scale of 0.005 makes cleanup's 600-second wait for the deploy 3 seconds.
+  const r = start(ctx, ["-n", ctx.work], { env: { RUNCODER_TIME_SCALE: "0.005" } });
+  assert.ok(await r.waitFor("Starting the GPU server in us-central1", 30), r.out());
+  r.press("q");
+  assert.ok(await r.waitFor("deleting again as soon as it ends", 30), r.out());
+  assert.equal(await r.done(60), 0, r.out());
+  assert.ok(r.has("Done: runcoder is deleted"), r.out());
+  assert.ok(noService(ctx), calls(ctx)); // the fake service only appears when the deploy ends
+});
+
+test("an unexpected error is shown with the log path, and everything is deleted", async () => {
+  const ctx = sandbox("t30", { readyAfter: 30 });
+  const preload = pathToFileURL(join(ROOT, "tests", "fake", "unexpected-error.mjs")).href;
+  const r = start(ctx, ["-n", ctx.work], { env: { NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${preload}` } });
+  assert.equal(await r.done(60), 1, r.out());
+  assert.ok(r.has("ERROR: Error: fake unexpected error"), r.out());
+  assert.ok(r.has("Full log: "), r.out());
+  assert.ok(r.has("Done: runcoder is deleted"), r.out());
+  assert.ok(noService(ctx), calls(ctx));
 });
 
 test("a port used by another program is refused before anything starts", async () => {

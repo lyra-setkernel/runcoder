@@ -91,7 +91,7 @@ test("a lock left by a process ID another program now has is taken over", async 
 });
 
 test("a deploy still running when cleanup's wait ends is deleted once it ends", async () => {
-  const ctx = sandbox("t25");
+  const ctx = sandbox("t29");
   writeFileSync(fake(ctx, "deploy_seconds"), "8");
   // A time scale of 0.005 makes cleanup's 600-second wait for the deploy 3 seconds.
   const r = start(ctx, ["-n", ctx.work], { env: { RUNCODER_TIME_SCALE: "0.005" } });
@@ -104,7 +104,7 @@ test("a deploy still running when cleanup's wait ends is deleted once it ends", 
 });
 
 test("an unexpected error is shown with the log path, and everything is deleted", async () => {
-  const ctx = sandbox("t26", { readyAfter: 30 });
+  const ctx = sandbox("t30", { readyAfter: 30 });
   const preload = pathToFileURL(join(ROOT, "tests", "fake", "unexpected-error.mjs")).href;
   const r = start(ctx, ["-n", ctx.work], { env: { NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${preload}` } });
   assert.equal(await r.done(60), 1, r.out());
